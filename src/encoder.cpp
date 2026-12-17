@@ -21,6 +21,7 @@
 #include <cv_bridge/cv_bridge.h>
 #endif
 
+#include <cinttypes>
 #include <ffmpeg_encoder_decoder/safe_param.hpp>
 #include <ffmpeg_encoder_decoder/utils.hpp>
 #include <fstream>
@@ -203,6 +204,12 @@ void Encoder::doOpenCodec(int width, int height, const std::string & origEncodin
   if (encoder_.empty()) {
     throw(std::runtime_error("no codec set!"));
   }
+  // Without a target format from the user, feed the source image to swscale as it is if
+  // possible, instead of converting it to bgr8 with cv_bridge first.
+  if (cvBridgeTargetFormat_.empty()) {
+    cvBridgeTargetFormat_ =
+      utils::requires_cv_bridge_conversion(origEncoding) ? "bgr8" : origEncoding;
+  }
   if ((width % 32) != 0) {
     RCLCPP_WARN(logger_, "horiz res must be multiple of 32!");
   }
@@ -260,8 +267,8 @@ void Encoder::doOpenCodec(int width, int height, const std::string & origEncodin
     ss << " " << kv.first << "=" << kv.second;
   }
   RCLCPP_INFO(
-    logger_, "codec: %10s, bit_rate: %10ld qmax: %2d options: %s", encoder_.c_str(), bitRate_,
-    qmax_, ss.str().c_str());
+    logger_, "codec: %10s, bit_rate: %10" PRId64 " qmax: %2d options: %s", encoder_.c_str(),
+    bitRate_, qmax_, ss.str().c_str());
   RCLCPP_INFO_STREAM(
     logger_, "cv_bridge_target_format: "
                << cvBridgeTargetFormat_
@@ -316,7 +323,7 @@ void Encoder::doOpenCodec(int width, int height, const std::string & origEncodin
     swsContext_ = sws_getContext(
       width, height, static_cast<AVPixelFormat>(wrapperFrame_->format),  // src
       width, height, static_cast<AVPixelFormat>(frame_->format),         // dest
-      SWS_FAST_BILINEAR | SWS_ACCURATE_RND, NULL, NULL, NULL);
+      SWS_FAST_BILINEAR | (accurateRounding_ ? SWS_ACCURATE_RND : 0), NULL, NULL, NULL);
     if (!swsContext_) {
       throw(std::runtime_error("cannot allocate sws context"));
     }
@@ -352,6 +359,15 @@ void Encoder::encodeImage(const Image & msg)
         msg.step);
       // Add empty color channels to the bottom of matrix
       img.push_back(cv::Mat::zeros(msg.height / 2, msg.width, cv::DataType<uint8_t>::type));
+      doEncodeImage(img, msg.header, t0);
+    } else if (
+      msg.encoding == cvBridgeTargetFormat_ &&
+      static_cast<int>(msg.step) ==
+        av_image_get_linesize(static_cast<AVPixelFormat>(wrapperFrame_->format), msg.width, 0)) {
+      // already in the source format, without row padding: wrap without copying
+      cv::Mat img(
+        msg.height, msg.width, cv_bridge::getCvType(msg.encoding),
+        const_cast<uint8_t *>(msg.data.data()), msg.step);
       doEncodeImage(img, msg.header, t0);
     } else {
       cv::Mat img = cv_bridge::toCvCopy(msg, cvBridgeTargetFormat_)->image;
