@@ -148,8 +148,9 @@ public:
    *
    * Sets the target format of the first image conversion done via
    * cv_bridge (cv_bridge_target_format). See explanation in the
-   * README file. Must be set before calling initialize(), or else
-   * it will default to "bgr8". The cv_bridge_target_format must
+   * README file. Must be set before calling initialize(). If not set,
+   * initialize() uses the image encoding when libswscale can read it
+   * directly (no conversion), and "bgr8" otherwise. The cv_bridge_target_format must
    * be compatible with some AV_PIX_FMT* type, or else an exception
    * will be thrown when calling initialize().
    *
@@ -252,6 +253,20 @@ public:
     Lock lock(mutex_);
     measurePerformance_ = p;
   }
+  /**
+   * \brief Enables or disables exact rounding in the libswscale conversion
+   *
+   * Exact rounding (SWS_ACCURATE_RND) is slower because it disables some of
+   * the optimized libswscale conversion routines. Must be set before calling
+   * initialize(). Default: false.
+   *
+   * \param b true enables exact rounding
+   */
+  void setAccurateRounding(bool b)
+  {
+    Lock lock(mutex_);
+    accurateRounding_ = b;
+  }
   // ------- related to teardown and startup
   /**
    * \brief test if encoder is initialized
@@ -280,6 +295,10 @@ public:
    * \brief completely resets the state of the encoder.
    */
   void reset();
+  /**
+   * \brief encodes image message. May produce callbacks.
+   * \param msg the image message to encode
+   */
   void encodeImage(const Image & msg);
   /**
   * \brief flush all packets (produces callbacks).
@@ -340,10 +359,13 @@ public:
     setAVSourcePixelFormat(fmt);
   }
   /**
-   * \deprecated use encodeImage(const Image &msg) instead.
+   * \brief encodes image into ffmpeg message. May produce callbacks.
+   * \param img openCV matrix representing image to be encoded
+   * \param header frame_id and stamp are used to generate ffmpeg packet message
+   * \param t0 start time for performance timing. Set to rclcpp::Clock().now()
    */
-  [[deprecated("use encodeImage(const Image &msg) instead.")]] void encodeImage(
-    const cv::Mat & img, const Header & header, const rclcpp::Time & t0);
+  void encodeImage(
+    const cv::Mat & img, const Header & header, const rclcpp::Time & t0 = rclcpp::Clock().now());
   /**
   * flush all packets (produces callbacks).
   * \deprecated Only header.frame_id is used. Used flush(frame_id) now.
@@ -380,10 +402,11 @@ private:
   std::vector<std::pair<std::string, std::string>> avOptions_;
 
   AVPixelFormat pixFormat_{AV_PIX_FMT_NONE};
-  std::string cvBridgeTargetFormat_ = "bgr8";
+  std::string cvBridgeTargetFormat_;  // empty: picked by initialize()
   AVRational timeBase_{1, 100};
   AVRational frameRate_{100, 1};
   bool usesHardwareFrames_{false};
+  bool accurateRounding_{false};
   std::string avSourcePixelFormat_;
   // ------ libav state
   AVCodecContext * codecContext_{nullptr};
