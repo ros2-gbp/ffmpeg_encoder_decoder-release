@@ -199,10 +199,10 @@ static const std::unordered_map<std::string, enum AVPixelFormat> ros_to_av_pix_m
   {"bgra16", AV_PIX_FMT_BGRA64LE},
   {"mono8", AV_PIX_FMT_GRAY8},
   {"mono16", AV_PIX_FMT_GRAY16LE},
-  {"yuv422", AV_PIX_FMT_YUV422P},           // deprecated, not sure correct
-  {"uyvy", AV_PIX_FMT_UYVY422},             // not sure that is correct
-  {"yuyv", AV_PIX_FMT_YUYV422},             // not sure that is correct
-  {"yuv422_yuy2", AV_PIX_FMT_YUV422P16LE},  // deprecated, probably wrong
+  {"yuv422", AV_PIX_FMT_UYVY422},  // deprecated alias of uyvy
+  {"uyvy", AV_PIX_FMT_UYVY422},
+  {"yuyv", AV_PIX_FMT_YUYV422},
+  {"yuv422_yuy2", AV_PIX_FMT_YUYV422},  // deprecated alias of yuyv
   {"nv21", AV_PIX_FMT_NV21},
   {"nv24", AV_PIX_FMT_NV24},
   {"nv12", AV_PIX_FMT_NV12}  // not an official ROS encoding!!
@@ -363,6 +363,14 @@ static bool isNV12LikeFormat(enum AVPixelFormat fmt)
   // luminance image, and the bottom 1/3 holds the color channels
   // should work
   return (fmt == AV_PIX_FMT_NV12 || fmt == AV_PIX_FMT_YUV420P);
+}
+
+bool requires_cv_bridge_conversion(const std::string & encoding)
+{
+  namespace enc = sensor_msgs::image_encodings;
+  return (
+    encoding != enc::RGB8 && encoding != enc::BGR8 && encoding != enc::RGBA8 &&
+    encoding != enc::BGRA8 && encoding != enc::YUV422 && encoding != enc::YUV422_YUY2);
 }
 
 bool encode_single_channel_as_color(const std::string & encoding, enum AVPixelFormat fmt)
